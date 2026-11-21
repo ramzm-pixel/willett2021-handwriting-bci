@@ -26,6 +26,8 @@ matplotlib.use("Agg")  # write figures to files, no window needed
 import matplotlib.pyplot as plt
 import numpy as np
 
+from common import load_matrix
+
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -37,17 +39,6 @@ def parse_args():
     p.add_argument("--pair", nargs=2, metavar=("A", "B"), action="append", default=[],
                    help="also report the rank of this pair (can be repeated)")
     return p.parse_args()
-
-
-def load_matrix(path):
-    """Read the CSV written by letter_split_half_test.py -> (letter names, matrix)."""
-    with open(path, newline="") as f:
-        rows = list(csv.reader(f))
-    letters = rows[0][1:]
-    if [r[0] for r in rows[1:]] != letters:
-        raise ValueError("row labels and column labels differ, is this the right file?")
-    M = np.array([[float(v) for v in r[1:]] for r in rows[1:]])
-    return letters, M
 
 
 def rank_pairs(letters, M):

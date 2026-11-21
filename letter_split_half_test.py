@@ -36,8 +36,7 @@ import numpy as np
 from joblib import Parallel, delayed
 from scipy.io import loadmat
 
-NEURAL_PREFIX = "neuralActivityCube_"
-EXCLUDED = {"doNothing"}  # the no-movement condition is not a character
+from common import EXCLUDED, NEURAL_PREFIX
 
 
 def parse_args():

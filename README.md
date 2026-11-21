@@ -1,8 +1,32 @@
 # Handwriting BCI: exploring the Willett et al. 2021 data
 
-Working through the dataset of [Willett et al. 2021, *High-performance brain-to-text communication via handwriting*](https://www.nature.com/articles/s41586-021-03506-2) (Nature) as a feasibility study before attempting a reproduction. The data are intracortical (192-electrode) recordings from participant T5 imagining handwriting single characters.
+Working through the dataset of [Willett et al. 2021, *High-performance brain-to-text communication via handwriting*](https://www.nature.com/articles/s41586-021-03506-2) (Nature). The data are intracortical (192-electrode) recordings from participant T5 attempting to write single characters and sentences by hand.
 
 This repository is a learning log: each step is a separate commit.
+
+## Status and direction
+
+**Done (Steps 1-4 below):** an analysis spike on one session of single-letter data. It shows that the neural patterns are character-specific, that they relate to pen trajectories, and that single trials can be decoded well above chance. It is not a reproduction of the paper's sentence decoder.
+
+**Next: a modern reimplementation with ablations (planned; nothing in this section has been run yet).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
+
+This is a *reimplementation*, not a strict reproduction. Every change from the paper is listed in the table below, and the comparison between the original choice and my replacement is the intended research content.
+
+| Stage | Paper | Planned here | Status |
+|---|---|---|---|
+| Labels | HMM-generated alignments (included in the dataset, `RNNTrainingSteps/Step2_HMMLabels`) | Train on the authors' HMM labels, and also with CTC loss | planned |
+| Sequence model | GRU | GRU in PyTorch, one session first, then multi-session | planned |
+| Language model | Bigram LM, then GPT-2 rescoring | None first, then a small LM if it fits | planned |
+
+**Planned ablations:**
+- HMM labels vs CTC loss.
+- Single-session vs pooled multi-session training, with per-session input handling (raw spike counts are not pooled across sessions because thresholds differ).
+
+**Go/no-go first (about one week).** Load all sessions, count the usable training sentences per session (the dataset documentation reports 1,000 sentences in total), and train a small GRU to see whether it learns anything. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
+
+**What counts as success:** a documented pipeline, character error rate on held-out sentences, and a sensible comparison, not matching the paper's reported number.
+
+**Loader rules from the dataset documentation:** use `numTimeBinsPerSentence` (the sentence cube is padded past each sentence's end), drop trials flagged in `excludedSentences`, treat `>` as space and `~` as period in the prompts, ignore periods when computing CER, and never pool trials across sessions without per-session handling.
 
 ## Step 1: is the neural activity for a character reproducible?
 
@@ -34,7 +58,7 @@ Reading the result: the same character produces a measurably more similar patter
 
 Limits:
 - One session, one participant.
-- The test says the patterns are reproducible, not how accurately single trials could be decoded.
+- The test says the patterns are reproducible, not how accurately single trials could be decoded (Step 4 does that).
 - The shuffled null is centered slightly above zero. This is expected: subtracting the grand mean pushes the off-diagonal correlations slightly negative. The null goes through the same pipeline, so the p-value is not affected.
 
 ## Step 2: which letters have the most similar neural patterns?
@@ -121,6 +145,68 @@ Limits:
 - The pair x-y has the highest neural similarity but a middling DTW rank (84) and a poor Frechet rank (434), so it is a clear exception.
 - The neural similarity covers the whole trial, including the delay period before the go cue.
 
+## Step 4: can single trials be decoded, and do the errors follow neural similarity?
+
+`letter_classifier.py` trains a classifier to read out the character from one trial and then looks at which letters it confuses.
+
+Method:
+1. Features: the writing period (bins 50-150), averaged into 5 chunks of 20 bins per electrode and flattened, so one row per trial (837 x 960).
+2. Model: standardize, PCA (95% of the variance), shrinkage LDA. The whole pipeline is fit inside every training fold.
+3. Cross-validation: trial k of every letter is roughly the k-th pass through the alphabet (assumed, not verified), so each of the 5 test blocks is a contiguous range of that repetition index. Neighboring trials share slow drift and never sit on both sides of a split.
+4. Chance level: shuffle the trial labels 1000 times and run the same cross-validation each time.
+5. Confusion matrix from the pooled out-of-fold predictions (every trial is predicted once, by a model that never saw it), row-normalized.
+6. Comparison with Step 1: symmetrize the confusion matrix, C = (cm + cm.T) / 2, and compute the Spearman correlation with the neural similarity S over the 465 pairs. Significance by a Mantel test (letter labels shuffled 10,000 times). Predicted direction: more similar letters are more confused, so rho > 0.
+
+### Results (session `t5.2019.05.08`)
+
+| | |
+|---|---|
+| Top-1 accuracy per fold (earliest to latest passes) | 0.723, 0.832, 0.866, 0.865, 0.753 |
+| Mean top-1 accuracy (std over folds) | 0.808 (0.059), chance 0.032 |
+| Mean top-3 accuracy (per fold) | 0.938 (0.858, 0.923, 0.984, 0.974, 0.952) |
+| Shuffled labels, 1000 shuffles: mean / 95th percentile / max | 0.028 / 0.038 / 0.050 |
+| p | 0.001 (the smallest possible with 1000 shuffles) |
+
+Every real fold is far above the best of the 1000 shuffled runs. Top-3 accuracy is much higher than top-1, so many errors are near misses.
+
+![confusion matrix](figures/confusion_matrix.png)
+
+Per letter (the diagonal of `results/confusion_matrix.csv`): j, t and u are always correct, n (0.48), h (0.56) and l, q, y (0.59) are the weakest. Each letter has 27 trials, so one trial is 0.037.
+
+Most confused pairs (symmetrized, from `results/confusion_pairs.csv`), with the Step 2 neural-similarity rank of the same pair:
+
+| Rank | Pair | Confusion | Step 2 rank (of 465) |
+|---:|---|---:|---:|
+| 1 | a-q | 0.259 | 3 |
+| 2 | x-y | 0.259 | 1 |
+| 3 | n-r | 0.222 | 6 |
+| 4 | h-n | 0.185 | 23 |
+| 5 | b-p | 0.130 | 8 |
+| 6 | h-l | 0.111 | 130 |
+| 7 | a-c | 0.074 | 14 |
+| 8 | g-q | 0.074 | 2 |
+| 9 | a-l | 0.056 | 198 |
+| 10 | apostrophe-l | 0.056 | 108 |
+
+Only 73 of the 465 pairs have any confusion at all, and the scores take few distinct values, so there are many ties. Ranks 9-15 are tied at 0.056, so the cut at ten is arbitrary.
+
+Comparison with neural similarity: Spearman rho = 0.41 between S and C, Mantel p = 0.0001 (10,000 shuffles, one-sided in the predicted direction; the two-sided p is the same, and 0.0001 is the smallest possible). Nine of the ten most neurally similar pairs in Step 2 have at least one confusion (tilde-u is the exception), and five of Step 2's top eight (x-y, a-q, n-r, b-p, g-q) are among the ten most confused.
+
+Reading the result: single trials can be decoded well above chance from one session, and the mistakes are not random. The letters the classifier mixes up tend to be the ones whose average patterns were already similar in Step 1.
+
+Observations (not tested):
+- The two outer folds score lowest (0.72 and 0.75, against 0.83-0.87 in the middle). This fits slow drift: a middle block has training trials on both sides in time, an outer block only on one side.
+- Four of the ten most confused pairs (h-n, h-l, a-l, apostrophe-l) have low neural similarity in Step 2 and all involve h or l, the two letters with the lowest within-letter r in Step 2. Their errors may reflect noisy patterns rather than similar ones.
+- p-q has no confusions, but so do 391 other pairs, so this says nothing about the mirror-image idea from Step 2.
+
+Limits:
+- One session, one participant, 27 trials per letter. Each test block has only 5-6 trials per letter, and the fold-to-fold std is 0.06.
+- A single trial is worth 0.037 in the confusion matrix, so pair scores of 1-2 trials are weak evidence.
+- The window, chunking and PCA setting were fixed before any score was seen and have not been tuned on these folds. Changing them now would need nested cross-validation or a held-out block. There is no ablation yet (for example, without PCA).
+- Contiguous folds reduce the effect of drift but do not remove it, and "trial k is the k-th pass" has not been checked.
+- S and C come from the same recording, so agreement is a consistency check, not an independent confirmation. S uses all 201 bins (including the delay period) and the classifier uses bins 50-150.
+- These are isolated, cued characters, not sentences, and the accuracy has not been compared with the one reported in the paper.
+
 ## Run
 
 Download the dataset from Dryad (see the paper's data availability statement; about 1.4 GB), unzip it into `data/` so that these files exist:
@@ -145,12 +231,21 @@ python rank_letter_pairs.py --top 20 --bottom 10 --pair x y
 python trajectory_vs_neural.py                   # DTW, unit RMS, 10,000 shuffles
 python trajectory_vs_neural.py --measure frechet
 python trajectory_vs_neural.py --no-rms
+
+# Step 4 (needs the CSV from Step 1)
+python letter_classifier.py                      # 1000 accuracy shuffles (about 45 min on 4 cores), 10,000 Mantel shuffles
+python letter_classifier.py --n-perm-cv 100      # quick run
+python letter_classifier.py --skip-perm-test     # no accuracy null
 ```
 
-Outputs: `figures/split_half_correlation.png`, `figures/permutation_null.png`, `results/split_half_correlations.csv` (the 31 x 31 matrix with letter labels), `results/pair_ranking.csv`, `figures/top_pairs.png`, `figures/neural_vs_trajectory_matrices.png`, `figures/neural_vs_trajectory_scatter.png`. The data folder is git-ignored. Each Step 3 run overwrites the two Step 3 figures, so the committed figures come from the default run.
+Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
+
+Outputs: `figures/split_half_correlation.png`, `figures/permutation_null.png`, `results/split_half_correlations.csv` (the 31 x 31 matrix with letter labels), `results/pair_ranking.csv`, `figures/top_pairs.png`, `figures/neural_vs_trajectory_matrices.png`, `figures/neural_vs_trajectory_scatter.png`, `figures/confusion_matrix.png`, `results/confusion_matrix.csv` (31 x 31, rows = true letter, row-normalized), `results/confusion_pairs.csv` (all 465 pairs ranked by confusion). The data folder is git-ignored. Each Step 3 run overwrites the two Step 3 figures, so the committed figures come from the default run.
 
 ## Next steps
 
+- Ablation for Step 4: shrinkage LDA without the PCA step.
 - Check whether the effects hold across session blocks, and across other sessions (analyzed separately, not pooled).
-- Check the p/q mirror-image idea against the pen trajectories.
-- Try to get the official decoding pipeline running (TensorFlow 1.15, HMM labeling, language model).
+- Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
+- Run the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top), then build it in stages: preprocessing, single-session GRU with greedy decoding and CER, optional language model.
+- Compute the closed-loop decoder's CER from `rnn_decodedText` in `sentences.mat` against the reference text, as a baseline on the same trials.

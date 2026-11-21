@@ -3,3 +3,4 @@ scipy
 matplotlib
 joblib
 similaritymeasures
+scikit-learn

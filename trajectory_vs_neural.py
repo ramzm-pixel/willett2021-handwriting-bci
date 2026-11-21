@@ -17,7 +17,6 @@ Usage
     python trajectory_vs_neural.py --measure frechet --no-rms
 """
 import argparse
-import csv
 from pathlib import Path
 
 import matplotlib
@@ -28,6 +27,8 @@ import numpy as np
 import similaritymeasures
 from scipy.io import loadmat
 from scipy.stats import rankdata
+
+from common import load_matrix, mantel_spearman, permutation_p, spearman
 
 
 def parse_args():
@@ -46,17 +47,6 @@ def parse_args():
 
 
 # ---------------------------------------------------------------- neural side
-def load_matrix(path):
-    """Read the CSV written by letter_split_half_test.py -> (letter names, matrix)."""
-    with open(path, newline="") as f:
-        rows = list(csv.reader(f))
-    letters = rows[0][1:]
-    if [r[0] for r in rows[1:]] != letters:
-        raise ValueError("row labels and column labels differ, is this the right file?")
-    M = np.array([[float(v) for v in r[1:]] for r in rows[1:]])
-    return letters, M
-
-
 def neural_similarity(M):
     """S[i, j]: how similar letter i's and letter j's letter-specific activity is.
 
@@ -106,41 +96,6 @@ def trajectory_distances(templates, names, measure):
                 D[i, j] = similaritymeasures.frechet_dist(a, b)
             D[j, i] = D[i, j]
     return D
-
-
-# ---------------------------------------------------------------- statistics
-def spearman(a, b):
-    return np.corrcoef(rankdata(a), rankdata(b))[0, 1]
-
-
-def mantel_spearman(S, D, n_perm, seed):
-    """Spearman correlation of the upper triangles of S and D, with a permutation null.
-
-    Spearman = Pearson on ranks, so both matrices are turned into standardized ranks once.
-    A permutation only changes which pair's rank lands where, so each shuffle is cheap.
-    """
-    n = len(S)
-    iu = np.triu_indices(n, k=1)
-
-    def standardized_ranks(M):
-        r = rankdata(M[iu])
-        return (r - r.mean()) / r.std()
-
-    z_s = standardized_ranks(S)
-    z_d = np.zeros((n, n))
-    z_d[iu] = standardized_ranks(D)
-    z_d = z_d + z_d.T
-
-    observed = float(np.mean(z_s * z_d[iu]))
-    rng = np.random.default_rng(seed)
-    null = np.empty(n_perm)
-    for k in range(n_perm):
-        p = rng.permutation(n)  # relabel the letters of D
-        null[k] = np.mean(z_s * z_d[np.ix_(p, p)][iu])
-
-    p_negative = (1 + np.sum(null <= observed)) / (1 + n_perm)  # predicted direction
-    p_two_sided = (1 + np.sum(np.abs(null) >= abs(observed))) / (1 + n_perm)
-    return observed, p_negative, p_two_sided
 
 
 # ---------------------------------------------------------------- reporting
@@ -213,7 +168,9 @@ def main():
     print(f"length bias check: Spearman(distance, sum of original template lengths) = "
           f"{spearman(D[iu], length_sums):.2f}  (should be near 0 after resampling)")
 
-    rho, p_negative, p_two_sided = mantel_spearman(S, D, args.n_perm, args.seed)
+    rho, null = mantel_spearman(S, D, args.n_perm, args.seed)
+    p_negative = permutation_p(rho, null, "less")  # predicted direction
+    p_two_sided = permutation_p(rho, null, "two-sided")
     print(f"\nSpearman(S, D) = {rho:.3f}   (negative = similar trajectories are neurally similar)")
     print(f"permutation p, predicted direction (rho more negative than shuffled): {p_negative:.4f}")
     print(f"permutation p, two-sided: {p_two_sided:.4f}   ({args.n_perm} shuffles)")
