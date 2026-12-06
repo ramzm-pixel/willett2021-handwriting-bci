@@ -6,8 +6,10 @@ classifier's mistakes follow the neural similarity found in rank_letter_pairs.py
 Method
   1. Features: bins 50-150 (writing period) of every trial, averaged into 5 chunks of 20 bins
      per electrode and flattened -> one row per trial (837 x 960).
-  2. Model: StandardScaler -> PCA (95% variance) -> shrinkage LDA. The whole pipeline is fit
-     inside every training fold, so nothing leaks from the test block.
+  2. Model: StandardScaler -> shrinkage LDA. The whole pipeline is fit inside every training
+     fold, so nothing leaks from the test block. An optional PCA step (95% of the variance)
+     between the two is available with --use-pca. It scored lower (see the README), so it is
+     off by default and its output files get the suffix _pca.
   3. Cross-validation: trial k of every letter is roughly the k-th pass through the alphabet, so
      folds are contiguous ranges of that repetition index. Neighboring trials share slow drift
      and never end up on both sides of a split.
@@ -26,6 +28,7 @@ Usage
     python letter_classifier.py
     python letter_classifier.py --n-perm-cv 100 --top 20
     python letter_classifier.py --skip-perm-test
+    python letter_classifier.py --use-pca
 """
 import argparse
 import csv
@@ -62,6 +65,7 @@ def parse_args():
     p.add_argument("--n-perm-cv", type=int, default=1000, help="label shuffles for the accuracy null")
     p.add_argument("--n-perm-mantel", type=int, default=10000, help="letter-label shuffles for the Mantel test")
     p.add_argument("--skip-perm-test", action="store_true", help="skip the accuracy null (slow)")
+    p.add_argument("--use-pca", action="store_true", help="add a PCA step (95%% variance); output files get the suffix _pca")
     p.add_argument("--top", type=int, default=10, help="how many most-confused pairs to print")
     p.add_argument("--seed", type=int, default=47)
     p.add_argument("--n-jobs", type=int, default=-1, help="-1 = all cores")
@@ -84,12 +88,12 @@ def load_features(path):
     return letters, X, y, rep
 
 
-def make_pipeline():
-    return Pipeline(steps=[
-        ("scaler", StandardScaler()),
-        ("pca", PCA(n_components=0.95)),
-        ("classifier", LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")),
-    ])
+def make_pipeline(use_pca):
+    steps = [("scaler", StandardScaler())]
+    if use_pca:
+        steps.append(("pca", PCA(n_components=0.95)))
+    steps.append(("classifier", LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")))
+    return Pipeline(steps=steps)
 
 
 def make_folds(rep, n_folds):
@@ -174,9 +178,11 @@ def main():
     args.outdir.mkdir(parents=True, exist_ok=True)
 
     letters, X, y, rep = load_features(args.data)
-    pipeline = make_pipeline()
+    suffix = "_pca" if args.use_pca else ""
+    pipeline = make_pipeline(args.use_pca)
     folds = make_folds(rep, args.n_folds)
     print(f"{len(X)} trials, {len(letters)} letters, {X.shape[1]} features, {len(folds)} contiguous folds")
+    print("pipeline:", "scaler -> PCA (95%) -> shrinkage LDA" if args.use_pca else "scaler -> shrinkage LDA")
 
     fold_acc, fold_top3, oof_pred = run_cv(pipeline, X, y, folds)
     print("Per-fold top-1:", *np.round(fold_acc, 3))
@@ -198,11 +204,11 @@ def main():
               f"{1 / (1 + args.n_perm_cv):.4f})")
 
     cm = confusion_matrix(y, oof_pred, normalize="true")
-    save_confusion_matrix(args.outdir / "confusion_matrix.csv", letters, cm)
-    plot_confusion(cm, letters, args.figdir / "confusion_matrix.png")
+    save_confusion_matrix(args.outdir / f"confusion_matrix{suffix}.csv", letters, cm)
+    plot_confusion(cm, letters, args.figdir / f"confusion_matrix{suffix}.png")
 
     pairs = pair_scores(cm, letters)
-    save_pairs(args.outdir / "confusion_pairs.csv", pairs)
+    save_pairs(args.outdir / f"confusion_pairs{suffix}.csv", pairs)
     print(f"\nTop {args.top} pairs of letters confused with each other:")
     for d in pairs[:args.top]:
         print(f"  {d['rank']:>3}. {d['pair']:<24} {d['confusion']:.3f}")
@@ -222,7 +228,7 @@ def main():
     print(f"Mantel p: greater {permutation_p(rho, null, 'greater'):.4f}, "
           f"two-sided {permutation_p(rho, null):.4f}  ({args.n_perm_mantel} shuffles)")
 
-    print(f"\nfigure in {args.figdir}/confusion_matrix.png, tables in {args.outdir}/")
+    print(f"\nfigure in {args.figdir}/confusion_matrix{suffix}.png, tables in {args.outdir}/")
 
 
 if __name__ == "__main__":

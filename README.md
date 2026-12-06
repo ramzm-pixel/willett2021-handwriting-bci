@@ -151,7 +151,7 @@ Limits:
 
 Method:
 1. Features: the writing period (bins 50-150), averaged into 5 chunks of 20 bins per electrode and flattened, so one row per trial (837 x 960).
-2. Model: standardize, PCA (95% of the variance), shrinkage LDA. The whole pipeline is fit inside every training fold.
+2. Model: standardize, then shrinkage LDA, fit inside every training fold. A PCA step (95% of the variance) between the two is available with `--use-pca`. It was the first version and scored lower, see below, so it is off by default.
 3. Cross-validation: trial k of every letter is roughly the k-th pass through the alphabet (assumed, not verified), so each of the 5 test blocks is a contiguous range of that repetition index. Neighboring trials share slow drift and never sit on both sides of a split.
 4. Chance level: shuffle the trial labels 1000 times and run the same cross-validation each time.
 5. Confusion matrix from the pooled out-of-fold predictions (every trial is predicted once, by a model that never saw it), row-normalized.
@@ -159,50 +159,56 @@ Method:
 
 ### Results (session `t5.2019.05.08`)
 
-| | |
-|---|---|
-| Top-1 accuracy per fold (earliest to latest passes) | 0.723, 0.832, 0.866, 0.865, 0.753 |
-| Mean top-1 accuracy (std over folds) | 0.808 (0.059), chance 0.032 |
-| Mean top-3 accuracy (per fold) | 0.938 (0.858, 0.923, 0.984, 0.974, 0.952) |
-| Shuffled labels, 1000 shuffles: mean / 95th percentile / max | 0.028 / 0.038 / 0.050 |
-| p | 0.001 (the smallest possible with 1000 shuffles) |
+| | Without PCA (default) | With PCA (`--use-pca`) |
+|---|---|---|
+| Top-1 accuracy per fold (earliest to latest passes) | 0.839, 0.884, 0.919, 0.890, 0.855 | 0.723, 0.832, 0.866, 0.865, 0.753 |
+| Mean top-1 accuracy (std over folds), chance 0.032 | **0.877** (0.028) | 0.808 (0.059) |
+| Mean top-3 accuracy | 0.965 | 0.938 |
+| Shuffled labels, 1000 shuffles: mean / 95th percentile / max | 0.028 / 0.039 / 0.051 | 0.028 / 0.038 / 0.050 |
+| p | 0.001 (the smallest possible with 1000 shuffles) | 0.001 |
+| Spearman rho, confusion vs neural similarity (Mantel p, 10,000 shuffles) | 0.39 (0.0001) | 0.41 (0.0001) |
+| Pairs with any confusion | 61 of 465 | 73 of 465 |
+| Run time (1000 shuffles, 4 cores) | about 116 min | about 43 min |
 
-Every real fold is far above the best of the 1000 shuffled runs. Top-3 accuracy is much higher than top-1, so many errors are near misses.
+Every real fold is far above the best of the 1000 shuffled runs, in both versions. Top-3 accuracy is much higher than top-1, so many errors are near misses.
+
+Dropping PCA helps in every fold (by 0.025 to 0.116, mean 0.07) and for 21 of 31 letters (8 are unchanged, j and d are one trial worse). A possible reason, not tested: the PCA step keeps the highest-variance directions, which may be dominated by drift rather than by letter identity, and drops low-variance directions that separate letters. Shrinkage LDA already regularizes the 960 features on its own.
+
+The choice to drop PCA was made after seeing the with-PCA scores. It is one comparison between two settings, so the selection effect should be small, but 0.877 is still a selected result and slightly optimistic. The window and the chunking were fixed before any score was seen and have not been tuned. A clean estimate needs another session (see Next steps).
 
 ![confusion matrix](figures/confusion_matrix.png)
 
-Per letter (the diagonal of `results/confusion_matrix.csv`): j, t and u are always correct, n (0.48), h (0.56) and l, q, y (0.59) are the weakest. Each letter has 27 trials, so one trial is 0.037.
+Per letter (the diagonal of `results/confusion_matrix.csv`): t, tilde, u and v are always correct, and h (0.67), b, n, y (0.70) and l (0.74) are the weakest. Each letter has 27 trials, so one trial is 0.037. The with-PCA matrix and pair table are saved with the suffix `_pca`.
 
-Most confused pairs (symmetrized, from `results/confusion_pairs.csv`), with the Step 2 neural-similarity rank of the same pair:
+Most confused pairs without PCA (symmetrized, from `results/confusion_pairs.csv`), with the Step 2 neural-similarity rank of the same pair:
 
 | Rank | Pair | Confusion | Step 2 rank (of 465) |
 |---:|---|---:|---:|
-| 1 | a-q | 0.259 | 3 |
-| 2 | x-y | 0.259 | 1 |
-| 3 | n-r | 0.222 | 6 |
-| 4 | h-n | 0.185 | 23 |
-| 5 | b-p | 0.130 | 8 |
-| 6 | h-l | 0.111 | 130 |
-| 7 | a-c | 0.074 | 14 |
-| 8 | g-q | 0.074 | 2 |
-| 9 | a-l | 0.056 | 198 |
-| 10 | apostrophe-l | 0.056 | 108 |
+| 1 | h-n | 0.167 | 23 |
+| 2 | x-y | 0.130 | 1 |
+| 3 | n-r | 0.111 | 6 |
+| 4 | a-q | 0.093 | 3 |
+| 5 | b-p | 0.093 | 8 |
+| 6 | h-l | 0.093 | 130 |
+| 7 | c-o | 0.056 | 20 |
+| 8 | comma-j | 0.056 | 153 |
+| 9 | a-c | 0.037 | 14 |
+| 10 | apostrophe-questionMark | 0.037 | 75 |
 
-Only 73 of the 465 pairs have any confusion at all, and the scores take few distinct values, so there are many ties. Ranks 9-15 are tied at 0.056, so the cut at ten is arbitrary.
+Only 61 of the 465 pairs have any confusion at all, and the scores take few distinct values, so there are many ties. Ranks 9-14 are tied at 0.037, so the cut at ten is arbitrary.
 
-Comparison with neural similarity: Spearman rho = 0.41 between S and C, Mantel p = 0.0001 (10,000 shuffles, one-sided in the predicted direction; the two-sided p is the same, and 0.0001 is the smallest possible). Nine of the ten most neurally similar pairs in Step 2 have at least one confusion (tilde-u is the exception), and five of Step 2's top eight (x-y, a-q, n-r, b-p, g-q) are among the ten most confused.
+Comparison with neural similarity: Spearman rho = 0.39 between S and C, Mantel p = 0.0001 (10,000 shuffles, one-sided in the predicted direction; the two-sided p is the same, and 0.0001 is the smallest possible). Nine of the ten most neurally similar pairs in Step 2 have at least one confusion (tilde-u is the exception), and four of Step 2's top eight (x-y, a-q, n-r, b-p) are among the ten most confused. The slightly lower rho than with PCA (0.41) is not a meaningful difference: with fewer errors, fewer pairs carry any information.
 
-Reading the result: single trials can be decoded well above chance from one session, and the mistakes are not random. The letters the classifier mixes up tend to be the ones whose average patterns were already similar in Step 1.
+Reading the result: single trials can be decoded well above chance from one session, and the mistakes are not random. The letters the classifier mixes up tend to be the ones whose average patterns were already similar in Step 1. The confusion structure does not depend on the PCA choice: the six most confused pairs are the same set in both versions, and the pair-level confusion scores of the two versions have a Spearman correlation of 0.66.
 
 Observations (not tested):
-- The two outer folds score lowest (0.72 and 0.75, against 0.83-0.87 in the middle). This fits slow drift: a middle block has training trials on both sides in time, an outer block only on one side.
-- Four of the ten most confused pairs (h-n, h-l, a-l, apostrophe-l) have low neural similarity in Step 2 and all involve h or l, the two letters with the lowest within-letter r in Step 2. Their errors may reflect noisy patterns rather than similar ones.
-- p-q has no confusions, but so do 391 other pairs, so this says nothing about the mirror-image idea from Step 2.
+- The two outer folds score lowest in both versions, but the gap to the middle folds shrinks from 0.12 with PCA to 0.05 without. This fits slow drift: a middle block has training trials on both sides in time, an outer block only on one side.
+- h-n and h-l have low neural similarity in Step 2 (rank 23 and 130) and both involve h, the letter with the lowest within-letter r in Step 2. Their errors may reflect a noisy pattern rather than a similar one.
+- p-q has no confusions, but so do 403 other pairs, so this says nothing about the mirror-image idea from Step 2.
 
 Limits:
-- One session, one participant, 27 trials per letter. Each test block has only 5-6 trials per letter, and the fold-to-fold std is 0.06.
+- One session, one participant, 27 trials per letter. Each test block has only 5-6 trials per letter, and the fold-to-fold std is 0.03.
 - A single trial is worth 0.037 in the confusion matrix, so pair scores of 1-2 trials are weak evidence.
-- The window, chunking and PCA setting were fixed before any score was seen and have not been tuned on these folds. Changing them now would need nested cross-validation or a held-out block. There is no ablation yet (for example, without PCA).
 - Contiguous folds reduce the effect of drift but do not remove it, and "trial k is the k-th pass" has not been checked.
 - S and C come from the same recording, so agreement is a consistency check, not an independent confirmation. S uses all 201 bins (including the delay period) and the classifier uses bins 50-150.
 - These are isolated, cued characters, not sentences, and the accuracy has not been compared with the one reported in the paper.
@@ -232,19 +238,19 @@ python trajectory_vs_neural.py                   # DTW, unit RMS, 10,000 shuffle
 python trajectory_vs_neural.py --measure frechet
 python trajectory_vs_neural.py --no-rms
 
-# Step 4 (needs the CSV from Step 1)
-python letter_classifier.py                      # 1000 accuracy shuffles (about 45 min on 4 cores), 10,000 Mantel shuffles
+# Step 4 (needs the data and the CSV from Step 1)
+python letter_classifier.py                      # shrinkage LDA, 1000 accuracy shuffles (about 2 h on 4 cores), 10,000 Mantel shuffles
 python letter_classifier.py --n-perm-cv 100      # quick run
 python letter_classifier.py --skip-perm-test     # no accuracy null
+python letter_classifier.py --use-pca            # with the PCA step (about 45 min), outputs get the suffix _pca
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
 
-Outputs: `figures/split_half_correlation.png`, `figures/permutation_null.png`, `results/split_half_correlations.csv` (the 31 x 31 matrix with letter labels), `results/pair_ranking.csv`, `figures/top_pairs.png`, `figures/neural_vs_trajectory_matrices.png`, `figures/neural_vs_trajectory_scatter.png`, `figures/confusion_matrix.png`, `results/confusion_matrix.csv` (31 x 31, rows = true letter, row-normalized), `results/confusion_pairs.csv` (all 465 pairs ranked by confusion). The data folder is git-ignored. Each Step 3 run overwrites the two Step 3 figures, so the committed figures come from the default run.
+Outputs: `figures/split_half_correlation.png`, `figures/permutation_null.png`, `results/split_half_correlations.csv` (the 31 x 31 matrix with letter labels), `results/pair_ranking.csv`, `figures/top_pairs.png`, `figures/neural_vs_trajectory_matrices.png`, `figures/neural_vs_trajectory_scatter.png`, `figures/confusion_matrix.png`, `results/confusion_matrix.csv` (31 x 31, rows = true letter, row-normalized), `results/confusion_pairs.csv` (all 465 pairs ranked by confusion), and the same files with the suffix `_pca` for the with-PCA run. The data folder is git-ignored. Each Step 3 run overwrites the two Step 3 figures, so the committed figures come from the default run.
 
 ## Next steps
 
-- Ablation for Step 4: shrinkage LDA without the PCA step.
 - Check whether the effects hold across session blocks, and across other sessions (analyzed separately, not pooled).
 - Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
 - Run the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top), then build it in stages: preprocessing, single-session GRU with greedy decoding and CER, optional language model.
