@@ -240,6 +240,7 @@ Steps 1-4 used one session (`t5.2019.05.08`). This step runs Steps 1-4 on nine m
 | Same-session rho, S vs C (mean) | 0.290 | 0.279 |
 | S vs S agreement between sessions (mean; range) | 0.702 (0.384-0.888) | 0.703 |
 | C vs C agreement between sessions (mean; range) | 0.315 (0.124-0.510) | 0.317 |
+| Consensus S vs DTW trajectory distance (Spearman rho) | -0.47 | not run |
 
 ![session agreement](figures/cross_session/session_agreement.png)
 ![per-letter accuracy](figures/cross_session/per_letter_accuracy.png)
@@ -248,12 +249,16 @@ What holds across sessions:
 - **Letters are decodable in every session.** The lowest accuracy is 0.806 (`t5.2020.01.06`).
 - **Dropping PCA helps in every session** (mean +0.039 over 10 sessions, +0.035 over the nine). This was the choice made after seeing one session's scores (see Step 4); it is now confirmed on data that did not influence it.
 - **The neural similarity pattern is shared across sessions.** S vs S between two sessions averages 0.70, and every one of the 45 session pairs is significant, including after a Bonferroni correction (threshold 0.05 / 45, about 0.0011). A consensus built from five sessions agrees with one built from the other five at 0.92 (0.90 for 4 vs 4 using only 10-trial sessions). Leave-one-out: each session against the consensus of the other nine averages 0.82 (lowest 0.60, `t5.2020.01.15`).
-- **Neural similarity predicts confusions in every session.** Held-out rho is 0.24-0.35, and nearly as large as the same-session value (0.279 vs 0.274 on the 10-trial sessions), so the Step 4 result was not an artifact of S and C coming from the same recording.
+- **Neural similarity is positively related to confusions in every session.** Held-out rho is 0.24-0.35, and nearly as large as the same-session value (0.279 vs 0.274 on the 10-trial sessions), so the Step 4 result was not an artifact of S and C coming from the same recording.
 - **Trial weighting changes almost nothing.** The equal-weight and trial-weighted consensus correlate at 0.996 and share 14 of their top 15 pairs. Weighted vs unweighted mean held-out rho: 0.284 vs 0.280.
 - **Step 3 across sessions:** rho between neural similarity and DTW trajectory distance is -0.32 to -0.44 in the nine new sessions (all significant), against -0.49 in `t5.2019.05.08`.
 
+**Consensus trajectory comparison.** Using the ten-session consensus matrix, rho between neural similarity and DTW trajectory distance is -0.47 (p = 0.0001, 10,000 shuffles; length-bias check -0.04). This uses the same recordings as the per-session runs, so it is a less noisy estimate, not independent confirmation. The 10 closest-trajectory pairs have an average neural rank of about 31 of 465. The 10 most neurally similar pairs have a median trajectory rank of 47, with one clear exception: apostrophe-comma is 4th neurally but 395th in trajectory distance. The reason has not been checked.
+
+![consensus scatter](figures/cross_session/neural_vs_trajectory_scatter.png)
+
 What does not carry over, or needs care:
-- **The 05.08 within-letter r of 0.209 (Step 1) is mostly a trial-count effect.** Projected to 10 trials it is 0.089, inside the range of the other sessions (0.058-0.098, projected). Its accuracy (0.878) is also not better than the others. Its agreement with other sessions is the same as between two 10-trial sessions (S 0.701 vs 0.703, C 0.309 vs 0.317). So 05.08 is not a special session; the Step 1 value should not be compared with the others without the projection.
+- **The 05.08 within-letter r of 0.209 (Step 1) is mostly a trial-count effect.** Projected to 10 trials it is 0.089, inside the range of the other sessions (0.058-0.098, projected). Its accuracy (0.877) is also not better than the others. Its agreement with other sessions is the same as between two 10-trial sessions (S 0.701 vs 0.703, C 0.309 vs 0.317). So 05.08 is not a special session; the Step 1 value should not be compared with the others without the projection.
 - **rho mostly tracks the number of errors.** Sessions with fewer confused pairs have lower rho (rank correlation about 0.8 over 10 sessions, computed by hand on ten points, so tentative). The most accurate session (12.18, 20 confused pairs) has the lowest held-out rho (0.236); the least accurate (01.06, 44 confused pairs) has 0.353. Differences between sessions in rho therefore say little about the strength of the relationship. Treat 0.24-0.35 as one range.
 - **C vs C is much weaker than S vs S** (0.32 vs 0.70) because confusion matrices are sparse (about 40 errors per 10-trial session). The two weakest C vs C pairs (`t5.2020.01.15` with `t5.2019.11.25`, p = 0.0022, and with `t5.2020.01.08`, p = 0.0062) would not pass the Bonferroni threshold. Since C is this unreliable between sessions, the Spearman correlation between S and C cannot be much higher than about the square root of 0.31, i.e. 0.56 (rough, back-of-envelope); the 0.28 reached is about half of that.
 - **Drift is present but not smooth.** S agreement falls with the gap in days (Spearman -0.43 over all pairs, -0.56 over the 36 pairs of 10-trial sessions; descriptive, no p-value because session pairs share sessions). But 05.08, more than 200 days away, agrees with the December sessions about as well as the December sessions agree with each other, and the January sessions agree less with each other than with December. `t5.2020.01.15` is the weakest session in both S and C and this is not explained by low within-letter r. The cause is unknown.
@@ -323,7 +328,6 @@ Outputs, per session (`<session>` = for example `t5.2019.05.08`): `figures/<sess
 
 ## Next steps
 
-- Run `trajectory_vs_neural.py` on the consensus matrix (see the last Step 5 line in Run) as the best single estimate of the neural side of Step 3, and add its rho to Step 5.
 - Look at why the x-y pair changes over the ten sessions (Step 5), if a cause can be found in the session metadata.
 - Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
 - Run the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top), then build it in stages: preprocessing, single-session GRU with greedy decoding and CER, optional language model.
