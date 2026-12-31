@@ -20,8 +20,11 @@ Method
      so inflates "diagonal - off-diagonal" a little even for random labels. The shuffled
      null contains this offset, so the p-value is not affected.
 
+Output goes to results/<session>/ and figures/<session>/.
+
 Usage
     python letter_split_half_test.py
+    python letter_split_half_test.py --session t5.2019.11.25
     python letter_split_half_test.py --n-perm 5000 --seed 1
 """
 import argparse
@@ -36,19 +39,26 @@ import numpy as np
 from joblib import Parallel, delayed
 from scipy.io import loadmat
 
-from common import EXCLUDED, NEURAL_PREFIX
+from common import DEFAULT_SESSION, EXCLUDED, NEURAL_PREFIX, session_paths
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path,
-                   default=Path("data/handwritingBCIData/Datasets/t5.2019.05.08/singleLetters.mat"))
-    p.add_argument("--figdir", type=Path, default=Path("figures"))
-    p.add_argument("--outdir", type=Path, default=Path("results"))
+    p.add_argument("--session", default=DEFAULT_SESSION,
+                   help="recording session; sets the default data, results and figures paths "
+                        "(results/<session>/, figures/<session>/)")
+    p.add_argument("--data", type=Path, default=None, help="default: <data root>/<session>/singleLetters.mat")
+    p.add_argument("--figdir", type=Path, default=None, help="default: figures/<session>")
+    p.add_argument("--outdir", type=Path, default=None, help="default: results/<session>")
     p.add_argument("--n-perm", type=int, default=1000)
     p.add_argument("--seed", type=int, default=47)
     p.add_argument("--n-jobs", type=int, default=-1, help="-1 = all cores")
-    return p.parse_args()
+    args = p.parse_args()
+    paths = session_paths(args.session)
+    args.data = args.data or paths["data"]
+    args.figdir = args.figdir or paths["figures"]
+    args.outdir = args.outdir or paths["results"]
+    return args
 
 
 def load_trials(path):

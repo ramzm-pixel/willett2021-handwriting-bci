@@ -6,7 +6,7 @@ This repository is a learning log: each step is a separate commit.
 
 ## Status and direction
 
-**Done (Steps 1-4 below):** an analysis spike on one session of single-letter data. It shows that the neural patterns are character-specific, that they relate to pen trajectories, and that single trials can be decoded well above chance. It is not a reproduction of the paper's sentence decoder.
+**Done (Steps 1-5 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately). It shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder.
 
 **Next: a modern reimplementation with ablations (planned; nothing in this section has been run yet).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
 
@@ -49,8 +49,8 @@ This is a *reimplementation*, not a strict reproduction. Every change from the p
 
 All 201 time bins (delay period plus writing) and all 192 electrodes were used. 837 trials, 31 characters.
 
-![split-half correlation](figures/split_half_correlation.png)
-![permutation null](figures/permutation_null.png)
+![split-half correlation](figures/t5.2019.05.08/split_half_correlation.png)
+![permutation null](figures/t5.2019.05.08/permutation_null.png)
 
 In the matrix, the letters x and y (and a/q/g) correlate with each other almost as strongly as with themselves.
 
@@ -59,11 +59,12 @@ Reading the result: the same character produces a measurably more similar patter
 Limits:
 - One session, one participant.
 - The test says the patterns are reproducible, not how accurately single trials could be decoded (Step 4 does that).
+- The within-letter r depends on the number of trials per half (27 trials per letter in this session). Step 5 shows that the other sessions, with 10, have a lower value, which is mostly this effect.
 - The shuffled null is centered slightly above zero. This is expected: subtracting the grand mean pushes the off-diagonal correlations slightly negative. The null goes through the same pipeline, so the p-value is not affected.
 
 ## Step 2: which letters have the most similar neural patterns?
 
-`rank_letter_pairs.py` reads the matrix saved by Step 1 (`results/split_half_correlations.csv`, no neural data needed) and ranks all 465 pairs of different letters. The similarity of a pair is the average of its two cross-half correlations, (even i vs odd j + even j vs odd i) / 2.
+`rank_letter_pairs.py` reads the matrix saved by Step 1 (`results/<session>/split_half_correlations.csv`, no neural data needed) and ranks all 465 pairs of different letters. The similarity of a pair is the average of its two cross-half correlations, (even i vs odd j + even j vs odd i) / 2.
 
 ### Results
 
@@ -92,9 +93,9 @@ Least similar pairs (rank 465 is the least similar):
 | 464 | a-x | -0.147 |
 | 465 | c-y | -0.150 |
 
-![top pairs](figures/top_pairs.png)
+![top pairs](figures/t5.2019.05.08/top_pairs.png)
 
-The full ranking, with the two directional values and each letter's within-letter r, is in `results/pair_ranking.csv`.
+The full ranking, with the two directional values and each letter's within-letter r, is in `results/<session>/pair_ranking.csv`.
 
 Observations (by eye, not tested here):
 - Many of the most similar pairs look alike when written and share strokes: x/y (y is like x with a shorter first stroke), a/q/g, n/r, b/p.
@@ -129,8 +130,8 @@ Method:
 
 The length-bias check is the Spearman correlation between a pair's distance and the sum of the two original template lengths. It should be near 0. Without RMS scaling it is -0.25, so that variant is partly measuring template size or speed and is shown only as a check.
 
-![neural and trajectory matrices](figures/neural_vs_trajectory_matrices.png)
-![scatter](figures/neural_vs_trajectory_scatter.png)
+![neural and trajectory matrices](figures/t5.2019.05.08/neural_vs_trajectory_matrices.png)
+![scatter](figures/t5.2019.05.08/neural_vs_trajectory_scatter.png)
 
 Pairs at the top of one ranking tend to rank high in the other. With the default measure, the 10 most neurally similar pairs have an average trajectory rank of about 51 of 465, and the 10 closest-trajectory pairs have an average neural rank of about 43. With no relationship both would be near 233.
 
@@ -174,13 +175,13 @@ Every real fold is far above the best of the 1000 shuffled runs, in both version
 
 Dropping PCA helps in every fold (by 0.025 to 0.116, mean 0.07) and for 21 of 31 letters (8 are unchanged, j and d are one trial worse). A possible reason, not tested: the PCA step keeps the highest-variance directions, which may be dominated by drift rather than by letter identity, and drops low-variance directions that separate letters. Shrinkage LDA already regularizes the 960 features on its own.
 
-The choice to drop PCA was made after seeing the with-PCA scores. It is one comparison between two settings, so the selection effect should be small, but 0.877 is still a selected result and slightly optimistic. The window and the chunking were fixed before any score was seen and have not been tuned. A clean estimate needs another session (see Next steps).
+The choice to drop PCA was made after seeing the with-PCA scores. It is one comparison between two settings, so the selection effect should be small, but 0.877 is still a selected result and slightly optimistic. The window and the chunking were fixed before any score was seen and have not been tuned. The drop-PCA choice was checked on nine more sessions in Step 5: no PCA is better in all of them.
 
-![confusion matrix](figures/confusion_matrix.png)
+![confusion matrix](figures/t5.2019.05.08/confusion_matrix.png)
 
-Per letter (the diagonal of `results/confusion_matrix.csv`): t, tilde, u and v are always correct, and h (0.67), b, n, y (0.70) and l (0.74) are the weakest. Each letter has 27 trials, so one trial is 0.037. The with-PCA matrix and pair table are saved with the suffix `_pca`.
+Per letter (the diagonal of `results/<session>/confusion_matrix.csv`): t, tilde, u and v are always correct, and h (0.67), b, n, y (0.70) and l (0.74) are the weakest. Each letter has 27 trials, so one trial is 0.037. The with-PCA matrix and pair table are saved with the suffix `_pca`.
 
-Most confused pairs without PCA (symmetrized, from `results/confusion_pairs.csv`), with the Step 2 neural-similarity rank of the same pair:
+Most confused pairs without PCA (symmetrized, from `results/<session>/confusion_pairs.csv`), with the Step 2 neural-similarity rank of the same pair:
 
 | Rank | Pair | Confusion | Step 2 rank (of 465) |
 |---:|---|---:|---:|
@@ -203,7 +204,7 @@ Reading the result: single trials can be decoded well above chance from one sess
 
 Observations (not tested):
 - The two outer folds score lowest in both versions, but the gap to the middle folds shrinks from 0.12 with PCA to 0.05 without. This fits slow drift: a middle block has training trials on both sides in time, an outer block only on one side.
-- h-n and h-l have low neural similarity in Step 2 (rank 23 and 130) and both involve h, the letter with the lowest within-letter r in Step 2. Their errors may reflect a noisy pattern rather than a similar one.
+- h-n and h-l rank 23 and 130 in Step 2, and both involve h, the letter with the lowest within-letter r in Step 2. Step 5 separates them: over ten sessions h-n rises to rank 11 of 465 and is confused in 9 of 10 sessions, so it looks like real similarity. h-l stays at rank 135 and is confused in only 2 of 10, so its errors in this session are more likely noise.
 - p-q has no confusions, but so do 403 other pairs, so this says nothing about the mirror-image idea from Step 2.
 
 Limits:
@@ -213,14 +214,76 @@ Limits:
 - S and C come from the same recording, so agreement is a consistency check, not an independent confirmation. S uses all 201 bins (including the delay period) and the classifier uses bins 50-150.
 - These are isolated, cued characters, not sentences, and the accuracy has not been compared with the one reported in the paper.
 
+## Step 5: do the effects hold in other sessions?
+
+Steps 1-4 used one session (`t5.2019.05.08`). This step runs Steps 1-4 on nine more single-letter sessions (2019-11-25 to 2020-01-15) and compares them. Sessions are analyzed separately, never pooled at the trial level.
+
+**The trial counts differ.** `t5.2019.05.08` has 27 trials per letter. The nine new sessions have 10 each. The number of trials changes the noise in every statistic below, so all of them are reported next to the trial count, and the main comparisons are repeated on the 10-trial sessions only.
+
+`cross_session_summary.py` reads only the CSVs the other scripts already wrote to `results/<session>/` (no neural data). It does the following:
+
+1. Infers trials per letter from the confusion matrix (every entry is a count divided by n).
+2. Per session: within-letter split-half r, accuracy with and without PCA, Spearman rho between neural similarity S and confusion C, and a **held-out rho**: C of one session against the consensus S of the *other* sessions. Held-out rho removes the shared-recording noise that makes same-session agreement look better.
+3. Within-letter r is also projected to a common 10 trials with the Spearman-Brown formula (approximate; each half holds n/2 trials), so a 27-trial session can be compared with 10-trial ones.
+4. Pairwise agreement between sessions: Spearman correlation of S with S and of C with C over the 465 pairs, with a Mantel test, grouped by trial-count combination.
+5. Consensus S: z-score each session's pair values, then average (equal weights, and weighted by trials per letter). Checked by leave-one-out and by random half-vs-half splits of the sessions.
+6. Everything is summarized three ways: mean, trial-weighted mean and median/IQR, for **all 10 sessions** and for **the nine 10-trial sessions only**.
+
+### Results (10 sessions: one with 27 trials per letter, nine with 10)
+
+| | All 10 sessions | 10-trial sessions only (9) |
+|---|---:|---:|
+| Top-1 accuracy, no PCA (mean), chance 0.032 | 0.867 | 0.866 |
+| No PCA better than PCA | 10 of 10 sessions | 9 of 9 |
+| Within-letter r projected to 10 trials (mean) | 0.080 | 0.079 |
+| Held-out rho, C vs consensus S of the other sessions (mean; range) | 0.280 (0.236-0.353) | 0.274 (0.230-0.348) |
+| Same-session rho, S vs C (mean) | 0.290 | 0.279 |
+| S vs S agreement between sessions (mean; range) | 0.702 (0.384-0.888) | 0.703 |
+| C vs C agreement between sessions (mean; range) | 0.315 (0.124-0.510) | 0.317 |
+
+![session agreement](figures/cross_session/session_agreement.png)
+![per-letter accuracy](figures/cross_session/per_letter_accuracy.png)
+
+What holds across sessions:
+- **Letters are decodable in every session.** The lowest accuracy is 0.806 (`t5.2020.01.06`).
+- **Dropping PCA helps in every session** (mean +0.039 over 10 sessions, +0.035 over the nine). This was the choice made after seeing one session's scores (see Step 4); it is now confirmed on data that did not influence it.
+- **The neural similarity pattern is shared across sessions.** S vs S between two sessions averages 0.70, and every one of the 45 session pairs is significant, including after a Bonferroni correction (threshold 0.05 / 45, about 0.0011). A consensus built from five sessions agrees with one built from the other five at 0.92 (0.90 for 4 vs 4 using only 10-trial sessions). Leave-one-out: each session against the consensus of the other nine averages 0.82 (lowest 0.60, `t5.2020.01.15`).
+- **Neural similarity predicts confusions in every session.** Held-out rho is 0.24-0.35, and nearly as large as the same-session value (0.279 vs 0.274 on the 10-trial sessions), so the Step 4 result was not an artifact of S and C coming from the same recording.
+- **Trial weighting changes almost nothing.** The equal-weight and trial-weighted consensus correlate at 0.996 and share 14 of their top 15 pairs. Weighted vs unweighted mean held-out rho: 0.284 vs 0.280.
+- **Step 3 across sessions:** rho between neural similarity and DTW trajectory distance is -0.32 to -0.44 in the nine new sessions (all significant), against -0.49 in `t5.2019.05.08`.
+
+What does not carry over, or needs care:
+- **The 05.08 within-letter r of 0.209 (Step 1) is mostly a trial-count effect.** Projected to 10 trials it is 0.089, inside the range of the other sessions (0.058-0.098, projected). Its accuracy (0.878) is also not better than the others. Its agreement with other sessions is the same as between two 10-trial sessions (S 0.701 vs 0.703, C 0.309 vs 0.317). So 05.08 is not a special session; the Step 1 value should not be compared with the others without the projection.
+- **rho mostly tracks the number of errors.** Sessions with fewer confused pairs have lower rho (rank correlation about 0.8 over 10 sessions, computed by hand on ten points, so tentative). The most accurate session (12.18, 20 confused pairs) has the lowest held-out rho (0.236); the least accurate (01.06, 44 confused pairs) has 0.353. Differences between sessions in rho therefore say little about the strength of the relationship. Treat 0.24-0.35 as one range.
+- **C vs C is much weaker than S vs S** (0.32 vs 0.70) because confusion matrices are sparse (about 40 errors per 10-trial session). The two weakest C vs C pairs (`t5.2020.01.15` with `t5.2019.11.25`, p = 0.0022, and with `t5.2020.01.08`, p = 0.0062) would not pass the Bonferroni threshold. Since C is this unreliable between sessions, the Spearman correlation between S and C cannot be much higher than about the square root of 0.31, i.e. 0.56 (rough, back-of-envelope); the 0.28 reached is about half of that.
+- **Drift is present but not smooth.** S agreement falls with the gap in days (Spearman -0.43 over all pairs, -0.56 over the 36 pairs of 10-trial sessions; descriptive, no p-value because session pairs share sessions). But 05.08, more than 200 days away, agrees with the December sessions about as well as the December sessions agree with each other, and the January sessions agree less with each other than with December. `t5.2020.01.15` is the weakest session in both S and C and this is not explained by low within-letter r. The cause is unknown.
+- **Per-letter accuracy:** `q` (0.675), apostrophe (0.70), comma (0.72), `n`, `l` and `x` are the weakest; tilde (0.99), questionMark, `z`, `i` and `t` the strongest. A single 10-trial session has a chance noise of about +-0.14 per letter, so only the pattern averaged over sessions means anything.
+
+Pairs that are stable across sessions (from `pair_stability.csv`):
+- `g-q`, `b-p` and `a-q` are in the 15 most neurally similar pairs in 10 of 10 sessions.
+- apostrophe-comma is in the top 15 in 8 of 10 sessions and has the highest mean confusion (0.167).
+- `h-n` is confused in 9 of 10 sessions (mean confusion 0.087) and is the 11th most neurally similar pair of 465 in the consensus, so its confusions fit real similarity. It is in a single session's top 15 in only 3 of 10 (mean session rank 20), because the pair sits just below the cut in most sessions. `h-l`, the other frequent confusion in Step 4, is different: consensus rank 135 and confused in only 2 of 10 sessions, so its 05.08 confusions look session-specific.
+- `e-z` is among the 5 most neurally similar pairs in 9 of 10 sessions but confused in only 1. `k-m` and `t-z` are similar but never confused. So similarity does not imply confusion; S uses all 201 bins and the mean pattern, the classifier uses bins 50-150 and can use low-variance directions (a hypothesis, not tested).
+- **`x-y` is not stable.** It is the most neurally similar pair in the first five sessions (05.08, 11.25, 12.09, 12.11, 12.18), absent from the top 15 in the last five, and confused in the first six sessions but in none of the last four. Its mean rank over sessions is 87 of 465, a bimodal mean. Step 1-4 on 05.08 stressed x-y; that is one half of the story. This is a pair-specific change over time with an unknown cause.
+
+Limits:
+- Ten sessions from one participant. Nothing here says the patterns generalize to other people.
+- Nine of the ten sessions have only 10 trials per letter, so each single-session statistic is noisy; the cross-session summary is what carries the weight.
+- The sessions are not independent samples. They share the participant, the arrays and the task, and neighboring days are more alike than distant ones.
+- Trial counts are inferred from the confusion matrices. They can be overridden with `--trials SESSION=N` (the script printed 27 and 10 x 9, as expected).
+- The "agreement with the consensus" values quoted without "leave-one-out" or "held-out" include the session itself in the consensus, which flatters them. The leave-one-out and held-out values leave it out and are the ones to quote.
+- The weaker-than-expected C vs C agreement and the rho-versus-errors relationship are descriptive. I did not test them against alternatives.
+
 ## Run
 
 Download the dataset from Dryad (see the paper's data availability statement; about 1.4 GB), unzip it into `data/` so that these files exist:
 
 ```
-data/handwritingBCIData/Datasets/t5.2019.05.08/singleLetters.mat
+data/handwritingBCIData/Datasets/<session>/singleLetters.mat      (one per session you analyze)
 data/handwritingBCIData/Datasets/computerMouseTemplates.mat
 ```
+
+Every script takes `--session` (default `t5.2019.05.08`). The neural data is read from `data/handwritingBCIData/Datasets/<session>/singleLetters.mat`, tables are written to `results/<session>/` and figures to `figures/<session>/`. `--data`, `--matrix`, `--outdir` and `--figdir` override these paths.
 
 ```bash
 pip install -r requirements.txt
@@ -238,20 +301,30 @@ python trajectory_vs_neural.py                   # DTW, unit RMS, 10,000 shuffle
 python trajectory_vs_neural.py --measure frechet
 python trajectory_vs_neural.py --no-rms
 
+# Any step on another session (run the steps in order for each session)
+python letter_split_half_test.py --session t5.2019.11.25
+
 # Step 4 (needs the data and the CSV from Step 1)
 python letter_classifier.py                      # shrinkage LDA, 1000 accuracy shuffles (about 2 h on 4 cores), 10,000 Mantel shuffles
 python letter_classifier.py --n-perm-cv 100      # quick run
 python letter_classifier.py --skip-perm-test     # no accuracy null
 python letter_classifier.py --use-pca            # with the PCA step (about 45 min), outputs get the suffix _pca
+
+# Step 5 (needs results/<session>/ for every session; no neural data)
+python cross_session_summary.py                  # all sessions found under results/t5.*
+python cross_session_summary.py --exclude t5.2019.05.08     # without one session
+python cross_session_summary.py --trials t5.2019.05.08=27   # override an inferred trial count
+python trajectory_vs_neural.py --matrix results/cross_session/consensus_split_half_correlations.csv --figdir figures/cross_session
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
 
-Outputs: `figures/split_half_correlation.png`, `figures/permutation_null.png`, `results/split_half_correlations.csv` (the 31 x 31 matrix with letter labels), `results/pair_ranking.csv`, `figures/top_pairs.png`, `figures/neural_vs_trajectory_matrices.png`, `figures/neural_vs_trajectory_scatter.png`, `figures/confusion_matrix.png`, `results/confusion_matrix.csv` (31 x 31, rows = true letter, row-normalized), `results/confusion_pairs.csv` (all 465 pairs ranked by confusion), and the same files with the suffix `_pca` for the with-PCA run. The data folder is git-ignored. Each Step 3 run overwrites the two Step 3 figures, so the committed figures come from the default run.
+Outputs, per session (`<session>` = for example `t5.2019.05.08`): `figures/<session>/split_half_correlation.png`, `permutation_null.png`, `top_pairs.png`, `neural_vs_trajectory_matrices.png`, `neural_vs_trajectory_scatter.png`, `confusion_matrix.png`, and `results/<session>/split_half_correlations.csv` (the 31 x 31 matrix with letter labels), `pair_ranking.csv`, `confusion_matrix.csv` (31 x 31, rows = true letter, row-normalized), `confusion_pairs.csv` (all 465 pairs ranked by confusion), and the same confusion files with the suffix `_pca` for the with-PCA run. Step 5 writes to `results/cross_session/` (`per_session.csv`, `agreement_S.csv`, `agreement_C.csv`, `agreement_pairs.csv`, `summary_by_subset.csv`, `pair_stability.csv`, `consensus_split_half_correlations.csv` in the same format as the Step 1 matrix, `consensus_z_pairs.csv`, `per_letter_accuracy.csv`) and `figures/cross_session/` (`session_agreement.png`, `per_letter_accuracy.png`). The data folder is git-ignored. Each Step 3 run overwrites the two Step 3 figures in its `--figdir`, so the committed figures come from the default run.
 
 ## Next steps
 
-- Check whether the effects hold across session blocks, and across other sessions (analyzed separately, not pooled).
+- Run `trajectory_vs_neural.py` on the consensus matrix (see the last Step 5 line in Run) as the best single estimate of the neural side of Step 3, and add its rho to Step 5.
+- Look at why the x-y pair changes over the ten sessions (Step 5), if a cause can be found in the session metadata.
 - Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
 - Run the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top), then build it in stages: preprocessing, single-session GRU with greedy decoding and CER, optional language model.
 - Compute the closed-loop decoder's CER from `rnn_decodedText` in `sentences.mat` against the reference text, as a baseline on the same trials.

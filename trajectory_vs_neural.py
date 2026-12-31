@@ -1,7 +1,7 @@
 """Do letters with similar pen trajectories also have similar neural patterns?
 
 Two letter-by-letter matrices are compared:
-  S  neural similarity    read from results/split_half_correlations.csv (high = similar)
+  S  neural similarity    read from results/<session>/split_half_correlations.csv (high = similar)
   D  trajectory distance  DTW between the mouse-template velocity profiles (low = similar)
 
 If similar-looking letters are neurally similar, Spearman(S, D) over letter pairs is NEGATIVE.
@@ -13,6 +13,9 @@ describes whatever time bins and electrodes that script used (by default all 201
 
 Usage
     python trajectory_vs_neural.py
+    python trajectory_vs_neural.py --session t5.2019.11.25
+    python trajectory_vs_neural.py --matrix results/cross_session/consensus_split_half_correlations.csv \
+        --figdir figures/cross_session
     python trajectory_vs_neural.py --n-points 0         # keep original template lengths (length-bias check)
     python trajectory_vs_neural.py --measure frechet --no-rms
 """
@@ -28,22 +31,30 @@ import similaritymeasures
 from scipy.io import loadmat
 from scipy.stats import rankdata
 
-from common import load_matrix, mantel_spearman, permutation_p, spearman
+from common import DEFAULT_SESSION, load_matrix, mantel_spearman, permutation_p, session_paths, spearman
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--matrix", type=Path, default=Path("results/split_half_correlations.csv"))
+    p.add_argument("--session", default=DEFAULT_SESSION,
+                   help="recording session; sets the default data, results and figures paths "
+                        "(results/<session>/, figures/<session>/)")
+    p.add_argument("--matrix", type=Path, default=None,
+                   help="default: results/<session>/split_half_correlations.csv")
     p.add_argument("--templates", type=Path,
                    default=Path("data/handwritingBCIData/Datasets/computerMouseTemplates.mat"))
-    p.add_argument("--figdir", type=Path, default=Path("figures"))
+    p.add_argument("--figdir", type=Path, default=None, help="default: figures/<session>")
     p.add_argument("--n-points", type=int, default=100,
                    help="resample every template to this many points (0 = keep original lengths)")
     p.add_argument("--no-rms", action="store_true", help="do not scale each template to unit RMS")
     p.add_argument("--measure", choices=["dtw", "frechet"], default="dtw")
     p.add_argument("--n-perm", type=int, default=10000)
     p.add_argument("--seed", type=int, default=47)
-    return p.parse_args()
+    args = p.parse_args()
+    paths = session_paths(args.session)
+    args.matrix = args.matrix or paths["results"] / "split_half_correlations.csv"
+    args.figdir = args.figdir or paths["figures"]
+    return args
 
 
 # ---------------------------------------------------------------- neural side

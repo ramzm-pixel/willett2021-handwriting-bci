@@ -17,15 +17,17 @@ Method
      (the shuffle goes through exactly the same cross-validation).
   5. Pooled out-of-fold predictions -> row-normalized confusion matrix. Symmetrized,
      C = (cm + cm.T) / 2, it is compared with the neural similarity S from
-     results/split_half_correlations.csv by a Mantel test (Spearman over letter pairs, letter
+     results/<session>/split_half_correlations.csv by a Mantel test (Spearman over letter pairs, letter
      labels shuffled). Predicted direction: more similar letters are more confused (rho > 0).
 
-Needs results/split_half_correlations.csv from letter_split_half_test.py.
+Needs results/<session>/split_half_correlations.csv from letter_split_half_test.py
+(same --session). Output goes to results/<session>/ and figures/<session>/.
 S and C come from the same recording and S uses all time bins while the classifier uses bins
 50-150, so agreement is a consistency check, not an independent confirmation.
 
 Usage
     python letter_classifier.py
+    python letter_classifier.py --session t5.2019.11.25
     python letter_classifier.py --n-perm-cv 100 --top 20
     python letter_classifier.py --skip-perm-test
     python letter_classifier.py --use-pca
@@ -48,7 +50,8 @@ from sklearn.metrics import ConfusionMatrixDisplay, confusion_matrix
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from common import EXCLUDED, NEURAL_PREFIX, load_matrix, mantel_spearman, permutation_p
+from common import (DEFAULT_SESSION, EXCLUDED, NEURAL_PREFIX, load_matrix, mantel_spearman,
+                    permutation_p, session_paths)
 
 WINDOW = (50, 150)  # writing period, in 10 ms bins
 CHUNK = 20          # bins averaged into one feature chunk
@@ -56,11 +59,13 @@ CHUNK = 20          # bins averaged into one feature chunk
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path,
-                   default=Path("data/handwritingBCIData/Datasets/t5.2019.05.08/singleLetters.mat"))
-    p.add_argument("--matrix", type=Path, default=Path("results/split_half_correlations.csv"))
-    p.add_argument("--figdir", type=Path, default=Path("figures"))
-    p.add_argument("--outdir", type=Path, default=Path("results"))
+    p.add_argument("--session", default=DEFAULT_SESSION,
+                   help="recording session; sets the default data, results and figures paths "
+                        "(results/<session>/, figures/<session>/)")
+    p.add_argument("--data", type=Path, default=None, help="default: <data root>/<session>/singleLetters.mat")
+    p.add_argument("--matrix", type=Path, default=None, help="default: results/<session>/split_half_correlations.csv")
+    p.add_argument("--figdir", type=Path, default=None, help="default: figures/<session>")
+    p.add_argument("--outdir", type=Path, default=None, help="default: results/<session>")
     p.add_argument("--n-folds", type=int, default=5)
     p.add_argument("--n-perm-cv", type=int, default=1000, help="label shuffles for the accuracy null")
     p.add_argument("--n-perm-mantel", type=int, default=10000, help="letter-label shuffles for the Mantel test")
@@ -69,7 +74,13 @@ def parse_args():
     p.add_argument("--top", type=int, default=10, help="how many most-confused pairs to print")
     p.add_argument("--seed", type=int, default=47)
     p.add_argument("--n-jobs", type=int, default=-1, help="-1 = all cores")
-    return p.parse_args()
+    args = p.parse_args()
+    paths = session_paths(args.session)
+    args.data = args.data or paths["data"]
+    args.matrix = args.matrix or paths["results"] / "split_half_correlations.csv"
+    args.figdir = args.figdir or paths["figures"]
+    args.outdir = args.outdir or paths["results"]
+    return args
 
 
 def load_features(path):

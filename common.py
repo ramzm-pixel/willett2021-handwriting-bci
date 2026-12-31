@@ -2,19 +2,38 @@
 
 Only code that more than one script needs (or is about to need) lives here.
 
-  constants          NEURAL_PREFIX, EXCLUDED (names of the keys in singleLetters.mat)
+  constants          NEURAL_PREFIX, EXCLUDED (names of the keys in singleLetters.mat),
+                     DEFAULT_SESSION, DATA_ROOT
+  session_paths      default data / results / figures locations of one session
   load_matrix        read the 31 x 31 split-half CSV written by letter_split_half_test.py
   spearman           Spearman correlation of two vectors
   mantel_spearman    Spearman correlation of two letter-by-letter matrices + permutation null
   permutation_p      turn (observed, null) into a p-value for a chosen direction
 """
 import csv
+from pathlib import Path
 
 import numpy as np
 from scipy.stats import rankdata
 
 NEURAL_PREFIX = "neuralActivityCube_"
 EXCLUDED = {"doNothing"}  # the no-movement condition is not a character
+DEFAULT_SESSION = "t5.2019.05.08"
+DATA_ROOT = Path("data/handwritingBCIData/Datasets")
+
+
+def session_paths(session):
+    """Default locations for one session.
+
+    data     the session's singleLetters.mat
+    results  results/<session>/   (tables are written here and read back from here)
+    figures  figures/<session>/
+    """
+    return {
+        "data": DATA_ROOT / session / "singleLetters.mat",
+        "results": Path("results") / session,
+        "figures": Path("figures") / session,
+    }
 
 
 def load_matrix(path):

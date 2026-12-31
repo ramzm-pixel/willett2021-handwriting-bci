@@ -1,7 +1,7 @@
 """Rank letter pairs by how similar their neural activity is.
 
 Reads the 31 x 31 split-half correlation matrix saved by letter_split_half_test.py
-(results/split_half_correlations.csv, rows = even-trial average, columns = odd-trial average)
+(results/<session>/split_half_correlations.csv, rows = even-trial average, columns = odd-trial average)
 and ranks every pair of different letters. No neural data is needed.
 
 The similarity of a pair is the average of the two cross-half correlations,
@@ -13,6 +13,7 @@ reliability check: a pair that involves a letter with a low diagonal is a noisie
 
 Usage
     python rank_letter_pairs.py
+    python rank_letter_pairs.py --session t5.2019.11.25
     python rank_letter_pairs.py --top 20 --bottom 10
     python rank_letter_pairs.py --pair x y
 """
@@ -26,19 +27,27 @@ matplotlib.use("Agg")  # write figures to files, no window needed
 import matplotlib.pyplot as plt
 import numpy as np
 
-from common import load_matrix
+from common import DEFAULT_SESSION, load_matrix, session_paths
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--matrix", type=Path, default=Path("results/split_half_correlations.csv"))
-    p.add_argument("--outdir", type=Path, default=Path("results"))
-    p.add_argument("--figdir", type=Path, default=Path("figures"))
+    p.add_argument("--session", default=DEFAULT_SESSION,
+                   help="recording session; sets the default data, results and figures paths "
+                        "(results/<session>/, figures/<session>/)")
+    p.add_argument("--matrix", type=Path, default=None, help="default: results/<session>/split_half_correlations.csv")
+    p.add_argument("--outdir", type=Path, default=None, help="default: results/<session>")
+    p.add_argument("--figdir", type=Path, default=None, help="default: figures/<session>")
     p.add_argument("--top", type=int, default=15, help="how many top pairs to print and plot")
     p.add_argument("--bottom", type=int, default=5, help="how many bottom pairs to print")
     p.add_argument("--pair", nargs=2, metavar=("A", "B"), action="append", default=[],
                    help="also report the rank of this pair (can be repeated)")
-    return p.parse_args()
+    args = p.parse_args()
+    paths = session_paths(args.session)
+    args.matrix = args.matrix or paths["results"] / "split_half_correlations.csv"
+    args.outdir = args.outdir or paths["results"]
+    args.figdir = args.figdir or paths["figures"]
+    return args
 
 
 def rank_pairs(letters, M):
