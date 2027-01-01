@@ -6,9 +6,9 @@ This repository is a learning log: each step is a separate commit.
 
 ## Status and direction
 
-**Done (Steps 1-7 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding for the sequence model (Step 7). The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
+**Done (Steps 1-8 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding (Step 7) and batching (Step 8) for the sequence model. The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
 
-**Next: a modern reimplementation with ablations (planned; only data loading and label encoding are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
+**Next: a modern reimplementation with ablations (planned; only data loading, label encoding and batching are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
 
 This is a *reimplementation*, not a strict reproduction. Every change from the paper is listed in the table below, and the comparison between the original choice and my replacement is the intended research content.
 
@@ -335,6 +335,17 @@ Limits:
 
 Run as a script, it checks for every sentence that converting to labels and back returns the original text.
 
+## Step 8: building batches for CTC
+
+`batching.py` turns a list of sentences into the four arrays CTC training needs.
+
+1. Average every 2 time bins of the normalized activity (10 ms to 20 ms, the bin size given in the paper's preprint). A leftover last bin is dropped.
+2. Convert each text to labels (Step 7).
+3. Pad the activity and the labels with zeros to the longest in the batch.
+4. Return both, with the true length of every input (after averaging) and of every label sequence, so that the loss can ignore the padding.
+
+No smoothing is applied.
+
 ## Run
 
 Download the dataset from Dryad (see the paper's data availability statement; about 1.4 GB), unzip it into `data/` so that these files exist:
@@ -384,6 +395,9 @@ python load_sentences.py --sessions t5.2019.05.08 --print-sentences
 
 # Step 7 (needs sentences.mat for each session)
 python labels.py                                 # round-trip check on all sessions
+
+# Step 8 (needs sentences.mat for the session)
+python batching.py                               # builds and checks a batch of 8 sentences
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
@@ -394,5 +408,5 @@ Outputs, per session (`<session>` = for example `t5.2019.05.08`): `figures/<sess
 
 - Look at why the x-y pair changes over the ten sessions (Step 5), if a cause can be found in the session metadata.
 - Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
-- Finish the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top): set the pass criteria and train a small GRU on one session. Then build it in stages: single-session GRU with greedy decoding and CER, optional language model.
+- Finish the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top): train a small GRU on one session and check it against the pass criteria. Then build it in stages: single-session GRU with greedy decoding and CER, optional language model.
 - Compute the closed-loop decoder's CER from `rnn_decodedText` in `sentences.mat` against `intendedText`, as a baseline on the same sentences.
