@@ -6,9 +6,9 @@ This repository is a learning log: each step is a separate commit.
 
 ## Status and direction
 
-**Done (Steps 1-6 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), and a loader for the sentence data (Step 6). The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
+**Done (Steps 1-7 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding for the sequence model (Step 7). The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
 
-**Next: a modern reimplementation with ablations (planned; only the data loading has been done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
+**Next: a modern reimplementation with ablations (planned; only data loading and label encoding are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
 
 This is a *reimplementation*, not a strict reproduction. Every change from the paper is listed in the table below, and the comparison between the original choice and my replacement is the intended research content.
 
@@ -325,6 +325,16 @@ Limits:
 - For the free-answer sentences, `intendedText` is only approximate (the documentation says it was reconstructed with T5, and spelling may differ), which affects CER on those sentences.
 - No smoothing or other preprocessing is applied.
 
+## Step 7: turning sentences into labels
+
+`labels.py` converts each sentence's text into the list of integers the sequence model is trained on, and back.
+
+- The vocabulary is fixed in the code: `a`-`z`, `.`, `,`, `'`, `?` and space, 31 characters numbered 1-31 in that order.
+- Label 0 is reserved for the CTC blank, so the model has 32 outputs.
+- An unknown character raises an error instead of being skipped.
+
+Run as a script, it checks for every sentence that converting to labels and back returns the original text.
+
 ## Run
 
 Download the dataset from Dryad (see the paper's data availability statement; about 1.4 GB), unzip it into `data/` so that these files exist:
@@ -371,6 +381,9 @@ python trajectory_vs_neural.py --matrix results/cross_session/consensus_split_ha
 # Step 6 (needs sentences.mat for each session)
 python load_sentences.py                         # counts and mean length for all sessions
 python load_sentences.py --sessions t5.2019.05.08 --print-sentences
+
+# Step 7 (needs sentences.mat for each session)
+python labels.py                                 # round-trip check on all sessions
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
