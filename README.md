@@ -22,7 +22,17 @@ This is a *reimplementation*, not a strict reproduction. Every change from the p
 - HMM labels vs CTC loss.
 - Single-session vs pooled multi-session training, with per-session input handling (raw spike counts are not pooled across sessions because thresholds differ).
 
-**Go/no-go first (about one week).** Loading the sentences and counting them is done (Step 6). What remains is to write down the pass criteria, then train a small GRU to see whether it learns anything. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
+**Go/no-go first (about one week).** Loading the sentences and counting them is done (Step 6). The pass criteria are below; what remains is to train a small GRU to see whether it learns anything. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
+
+### Go/no-go criteria (set before any training code)
+
+- **Data:** session `t5.2019.05.08`. Train: blocks 6, 8, 10, 14, 18, 22, 24 (70 sentences). Validation: block 16 (9). Test: blocks 12, 20 (20).
+- **Metric:** CER = total edit distance / total reference characters, with periods removed from both prediction and reference. Spaces count.
+- **Tuning:** settings and checkpoints are chosen on validation only. Test is run once, at the end.
+- **Gate A (the code works):** memorize 8 training sentences, no regularization, CER <= 5% with greedy decoding.
+- **Gate B (it learns from the neural data):** real model vs a control whose training texts are swapped between sentences of similar length; same settings, 3 seeds each. Pass if the worst real seed beats the best control seed and mean test CER is at least 10 points lower.
+- **Deadline:** 8 January 2027. If A passes and B fails, up to three extra days of fixes on validation, then a second session or the fallback.
+- **Reporting:** any rerun after seeing test results is labeled as such.
 
 **What counts as success:** a documented pipeline, character error rate on held-out sentences, and a sensible comparison, not matching the paper's reported number.
 
