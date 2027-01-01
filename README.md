@@ -6,9 +6,9 @@ This repository is a learning log: each step is a separate commit.
 
 ## Status and direction
 
-**Done (Steps 1-5 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately). It shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder.
+**Done (Steps 1-6 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), and a loader for the sentence data (Step 6). The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
 
-**Next: a modern reimplementation with ablations (planned; nothing in this section has been run yet).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
+**Next: a modern reimplementation with ablations (planned; only the data loading has been done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
 
 This is a *reimplementation*, not a strict reproduction. Every change from the paper is listed in the table below, and the comparison between the original choice and my replacement is the intended research content.
 
@@ -22,11 +22,11 @@ This is a *reimplementation*, not a strict reproduction. Every change from the p
 - HMM labels vs CTC loss.
 - Single-session vs pooled multi-session training, with per-session input handling (raw spike counts are not pooled across sessions because thresholds differ).
 
-**Go/no-go first (about one week).** Load all sessions, count the usable training sentences per session (the dataset documentation reports 1,000 sentences in total), and train a small GRU to see whether it learns anything. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
+**Go/no-go first (about one week).** Loading the sentences and counting them is done (Step 6). What remains is to write down the pass criteria, then train a small GRU to see whether it learns anything. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
 
 **What counts as success:** a documented pipeline, character error rate on held-out sentences, and a sensible comparison, not matching the paper's reported number.
 
-**Loader rules from the dataset documentation:** use `numTimeBinsPerSentence` (the sentence cube is padded past each sentence's end), drop trials flagged in `excludedSentences`, treat `>` as space and `~` as period in the prompts, ignore periods when computing CER, and never pool trials across sessions without per-session handling.
+**Loader rules from the dataset documentation:** use `numTimeBinsPerSentence` (the sentence cube is padded past each sentence's end), drop sentences flagged in `excludedSentences`, use `intendedText` as the label (`>` is a space and `~` is a period; the documentation says periods were removed from `intendedText`, but some `~` remain, so convert them, and ignore periods when computing CER), and never pool trials across sessions without per-session handling.
 
 ## Step 1: is the neural activity for a character reproducible?
 
@@ -279,16 +279,53 @@ Limits:
 - The "agreement with the consensus" values quoted without "leave-one-out" or "held-out" include the session itself in the consensus, which flatters them. The leave-one-out and held-out values leave it out and are the ones to quote.
 - The weaker-than-expected C vs C agreement and the rho-versus-errors relationship are descriptive. I did not test them against alternatives.
 
+## Step 6: loading and normalizing the sentence data
+
+`load_sentences.py` reads `sentences.mat` for every session and prepares it for the sequence model.
+
+1. Drop the sentences flagged in `excludedSentences`.
+2. Trim each sentence to `numTimeBinsPerSentence`.
+3. Subtract, per electrode, the mean of the block the sentence was recorded in.
+4. Divide, per electrode, by the standard deviation of the whole session, computed after step 3.
+
+Steps 3 and 4 follow the approach the dataset documentation describes for the single letters (a mean per block, one standard deviation per electrode), with both computed from the sentence data itself.
+
+The label is `intendedText`, not `sentencePrompt`: the prompts contain `#` pause marks and, in the free-answer blocks, questions, neither of which T5 wrote. In the label, `>` is replaced by a space and `~` by a period. The dataset documentation says all periods were removed from `intendedText`, but `~` is still present in the files, so periods have to be ignored explicitly when computing CER.
+
+### Results
+
+| Session | Usable / recorded sentences | Mean sentence length (s) |
+|---|---:|---:|
+| `t5.2019.05.08` | 99 / 102 | 52.1 |
+| `t5.2019.11.25` | 80 / 84 | 55.6 |
+| `t5.2019.12.09` | 83 / 84 | 55.9 |
+| `t5.2019.12.11` | 82 / 84 | 50.3 |
+| `t5.2019.12.18` | 84 / 84 | 45.6 |
+| `t5.2019.12.20` | 84 / 84 | 41.8 |
+| `t5.2020.01.06` | 77 / 84 | 37.0 |
+| `t5.2020.01.08` | 83 / 84 | 38.7 |
+| `t5.2020.01.13` | 146 / 155 | 19.0 |
+| `t5.2020.01.15` | 149 / 155 | 22.5 |
+| **Total** | **967 / 1000** | |
+
+The 33 excluded sentences match the number in the dataset documentation. That is about 10.5 hours of usable sentence data. No session has an electrode with zero standard deviation, and in every session each block is one unbroken run of sentences.
+
+Limits:
+- The block means and session standard deviation use every kept sentence, including ones that may later be held out. They use no labels, but a strict test on unseen blocks would have to account for this.
+- For the free-answer sentences, `intendedText` is only approximate (the documentation says it was reconstructed with T5, and spelling may differ), which affects CER on those sentences.
+- No smoothing or other preprocessing is applied.
+
 ## Run
 
 Download the dataset from Dryad (see the paper's data availability statement; about 1.4 GB), unzip it into `data/` so that these files exist:
 
 ```
 data/handwritingBCIData/Datasets/<session>/singleLetters.mat      (one per session you analyze)
+data/handwritingBCIData/Datasets/<session>/sentences.mat          (Step 6)
 data/handwritingBCIData/Datasets/computerMouseTemplates.mat
 ```
 
-Every script takes `--session` (default `t5.2019.05.08`). The neural data is read from `data/handwritingBCIData/Datasets/<session>/singleLetters.mat`, tables are written to `results/<session>/` and figures to `figures/<session>/`. `--data`, `--matrix`, `--outdir` and `--figdir` override these paths.
+The scripts for Steps 1-4 take `--session` (default `t5.2019.05.08`). The neural data is read from `data/handwritingBCIData/Datasets/<session>/singleLetters.mat`, tables are written to `results/<session>/` and figures to `figures/<session>/`. `--data`, `--matrix`, `--outdir` and `--figdir` override these paths. `load_sentences.py` takes `--sessions` (default: all ten) and writes no files.
 
 ```bash
 pip install -r requirements.txt
@@ -320,6 +357,10 @@ python cross_session_summary.py                  # all sessions found under resu
 python cross_session_summary.py --exclude t5.2019.05.08     # without one session
 python cross_session_summary.py --trials t5.2019.05.08=27   # override an inferred trial count
 python trajectory_vs_neural.py --matrix results/cross_session/consensus_split_half_correlations.csv --figdir figures/cross_session
+
+# Step 6 (needs sentences.mat for each session)
+python load_sentences.py                         # counts and mean length for all sessions
+python load_sentences.py --sessions t5.2019.05.08 --print-sentences
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
@@ -330,5 +371,5 @@ Outputs, per session (`<session>` = for example `t5.2019.05.08`): `figures/<sess
 
 - Look at why the x-y pair changes over the ten sessions (Step 5), if a cause can be found in the session metadata.
 - Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
-- Run the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top), then build it in stages: preprocessing, single-session GRU with greedy decoding and CER, optional language model.
-- Compute the closed-loop decoder's CER from `rnn_decodedText` in `sentences.mat` against the reference text, as a baseline on the same trials.
+- Finish the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top): set the pass criteria and train a small GRU on one session. Then build it in stages: single-session GRU with greedy decoding and CER, optional language model.
+- Compute the closed-loop decoder's CER from `rnn_decodedText` in `sentences.mat` against `intendedText`, as a baseline on the same sentences.

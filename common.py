@@ -3,7 +3,7 @@
 Only code that more than one script needs (or is about to need) lives here.
 
   constants          NEURAL_PREFIX, EXCLUDED (names of the keys in singleLetters.mat),
-                     DEFAULT_SESSION, DATA_ROOT
+                     ALL_SESSIONS, DEFAULT_SESSION, DATA_ROOT
   session_paths      default data / results / figures locations of one session
   load_matrix        read the 31 x 31 split-half CSV written by letter_split_half_test.py
   spearman           Spearman correlation of two vectors
@@ -18,6 +18,9 @@ from scipy.stats import rankdata
 
 NEURAL_PREFIX = "neuralActivityCube_"
 EXCLUDED = {"doNothing"}  # the no-movement condition is not a character
+ALL_SESSIONS = ["t5.2019.05.08", "t5.2019.11.25", "t5.2019.12.09", "t5.2019.12.11",
+                 "t5.2019.12.18", "t5.2019.12.20", "t5.2020.01.06", "t5.2020.01.08",
+                   "t5.2020.01.13", "t5.2020.01.15"]
 DEFAULT_SESSION = "t5.2019.05.08"
 DATA_ROOT = Path("data/handwritingBCIData/Datasets")
 
