@@ -6,23 +6,23 @@ This repository is a learning log: each step is a separate commit.
 
 ## Status and direction
 
-**Done (Steps 1-10 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding (Step 7), batching (Step 8), model definition (Step 9) and decoding and scoring (Step 10) for the sequence model. The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
+**Done (Steps 1-11 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding (Step 7), batching (Step 8), model definition (Step 9) decoding and scoring (Step 10) and a first training run (Step 11) for the sequence model. The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and the only sentence model trained so far has memorized 8 sentences (Step 11), which says nothing about generalization.
 
-**Next: a modern reimplementation with ablations (planned; only data loading, label encoding, batching, the model definition and decoding are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
+**Next: a modern reimplementation with ablations (in progress; data loading, label encoding, batching, the model, decoding and the memorization check are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
 
 This is a *reimplementation*, not a strict reproduction. Every change from the paper is listed in the table below, and the comparison between the original choice and my replacement is the intended research content.
 
 | Stage | Paper | Planned here | Status |
 |---|---|---|---|
 | Labels | HMM-generated alignments (included in the dataset, `RNNTrainingSteps/Step2_HMMLabels`) | Train on the authors' HMM labels, and also with CTC loss | planned |
-| Sequence model | GRU | GRU in PyTorch, one session first, then multi-session | model defined, not trained |
+| Sequence model | GRU | GRU in PyTorch, one session first, then multi-session | memorizes 8 sentences (Gate A); not yet tested on held-out data |
 | Language model | Bigram LM, then GPT-2 rescoring | None first, then a small LM if it fits | planned |
 
 **Planned ablations:**
 - HMM labels vs CTC loss.
 - Single-session vs pooled multi-session training, with per-session input handling (raw spike counts are not pooled across sessions because thresholds differ).
 
-**Go/no-go first (about one week).** Loading the sentences and counting them is done (Step 6). The pass criteria are below; what remains is to train a small GRU to see whether it learns anything. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
+**Go/no-go first (about one week).** Loading the sentences and counting them is done (Step 6). The pass criteria are below; Gate A is passed (Step 11); what remains is Gate B, whether the GRU learns anything that carries over to held-out sentences. If it clearly fails, the fallback is a different target (the Brain-to-Text '25 baseline), documented here rather than dropped silently.
 
 ### Go/no-go criteria (set before any training code)
 
@@ -179,7 +179,7 @@ Method:
 | p | 0.001 (the smallest possible with 1000 shuffles) | 0.001 |
 | Spearman rho, confusion vs neural similarity (Mantel p, 10,000 shuffles) | 0.39 (0.0001) | 0.41 (0.0001) |
 | Pairs with any confusion | 61 of 465 | 73 of 465 |
-| Run time (1000 shuffles, 4 cores) | about 116 min | about 43 min |
+| Run time (1000 shuffles, 4 threads) | about 116 min | about 43 min |
 
 Every real fold is far above the best of the 1000 shuffled runs, in both versions. Top-3 accuracy is much higher than top-1, so many errors are near misses.
 
@@ -357,7 +357,7 @@ No smoothing is applied.
 
 Run as a script, it checks an untrained model on 8 real sentences: the probabilities at every time step sum to 1, and the shortest sentence gives the same output alone as inside the padded batch.
 
-Nothing has been trained yet, so there is no decoding result.
+Training is in Step 11.
 
 ## Step 10: decoding and scoring
 
@@ -367,6 +367,34 @@ Nothing has been trained yet, so there is no decoding result.
 - CER: total edit distance divided by total reference characters, with periods removed from both sides, as set in the go/no-go criteria.
 
 Run as a script, it checks both functions on small known cases, then scores an untrained model on 8 real sentences. That CER is far above 1 (about 17.6 in one run, which had no fixed seed) because random outputs change label very often, so the decoded strings are much longer than the references. It is a check that the pipeline runs, not a decoding result.
+
+## Step 11: can the model memorize 8 sentences? (Gate A)
+
+`train.py` trains the Step 9 model on one fixed batch of 8 sentences from the training blocks of session `t5.2019.05.08`, and scores it on the same sentences. This tests the code, not the decoder: if the data, labels, model, loss and decoding work together, a model this size should be able to memorize 8 sentences.
+
+- CTC loss, Adam with learning rate 0.001, gradient norm clipped to 10, seed 47.
+- No regularization and no smoothing, and the same batch at every step.
+- Every 50 steps the batch is decoded greedily and scored. The run stops once the CER is 5% or lower (at most 1000 steps).
+
+### Results
+
+| Step | CTC loss | CER | First sentence, decoded |
+|---:|---:|---:|---|
+| 0 | 165.106 | 1.399 | (mostly `h` and spaces) |
+| 50 | 2.935 | 0.981 | `ha` |
+| 100 | 2.299 | 0.895 | `thanks` |
+| 200 | 0.818 | 0.526 | `thanks so mny` |
+| 300 | 0.315 | 0.173 | `thanks so muh hney.` |
+| 350 | 0.063 | 0.050 | `thanks so muh honey.` |
+
+The reference is `thanks so much, honey.`
+
+**Gate A passed:** CER 5.0% at step 350 (steps are counted from 0). The run took 6062 s (about 101 minutes, roughly 17 s per step) on the CPU of a laptop (Dell Latitude 5480: Intel Core i7-7600U, 2 cores / 4 threads; 8 GB RAM; integrated Intel HD Graphics 620; Windows).
+
+Limits:
+- Training and scoring use the same 8 sentences, so this is memorization. It is not evidence that the model reads anything from the neural data that would carry over to new sentences. That is the question for Gate B.
+- One seed, one run.
+- The loss in each row is from the forward pass before that step's weight update, and the CER is computed after it.
 
 ## Run
 
@@ -400,7 +428,7 @@ python trajectory_vs_neural.py --no-rms
 python letter_split_half_test.py --session t5.2019.11.25
 
 # Step 4 (needs the data and the CSV from Step 1)
-python letter_classifier.py                      # shrinkage LDA, 1000 accuracy shuffles (about 2 h on 4 cores), 10,000 Mantel shuffles
+python letter_classifier.py                      # shrinkage LDA, 1000 accuracy shuffles (about 2 h on 4 threads), 10,000 Mantel shuffles
 python letter_classifier.py --n-perm-cv 100      # quick run
 python letter_classifier.py --skip-perm-test     # no accuracy null
 python letter_classifier.py --use-pca            # with the PCA step (about 45 min), outputs get the suffix _pca
@@ -426,6 +454,10 @@ python model.py                                  # checks an untrained model on 
 
 # Step 10 (needs sentences.mat for the session)
 python decode.py                                 # known cases, then CER of an untrained model
+
+# Step 11 (needs sentences.mat for t5.2019.05.08)
+python train.py                                  # Gate A, up to 1000 steps (about 100 min on a laptop CPU)
+python train.py --steps 100                      # shorter run, for timing
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
@@ -436,5 +468,5 @@ Outputs, per session (`<session>` = for example `t5.2019.05.08`): `figures/<sess
 
 - Look at why the x-y pair changes over the ten sessions (Step 5), if a cause can be found in the session metadata.
 - Check the p/q mirror-image idea against the pen trajectories (the classifier cannot help here, see Step 4).
-- Finish the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top): train a small GRU on one session and check it against the pass criteria. Then build it in stages: single-session GRU with greedy decoding and CER, optional language model.
+- Finish the go/no-go for the PyTorch reimplementation (see "Status and direction" at the top): run Gate B (mini-batch training, validation CER, checkpoint selection and the swapped-text control), on a Colab GPU. Then build it in stages: single-session GRU with greedy decoding and CER, optional language model.
 - Compute the closed-loop decoder's CER from `rnn_decodedText` in `sentences.mat` against `intendedText`, as a baseline on the same sentences.
