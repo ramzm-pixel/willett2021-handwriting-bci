@@ -6,16 +6,16 @@ This repository is a learning log: each step is a separate commit.
 
 ## Status and direction
 
-**Done (Steps 1-8 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding (Step 7) and batching (Step 8) for the sequence model. The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
+**Done (Steps 1-9 below):** an analysis spike on the single-letter data (Steps 1-4 on one session, Step 5 on ten sessions, analyzed separately), a loader for the sentence data (Step 6), and the label encoding (Step 7), batching (Step 8) and model definition (Step 9) for the sequence model. The spike shows that the neural patterns are character-specific, that they relate to pen trajectories, that single trials can be decoded well above chance, and that these effects hold across sessions. It is not a reproduction of the paper's sentence decoder, and no sentence model has been trained yet.
 
-**Next: a modern reimplementation with ablations (planned; only data loading, label encoding and batching are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
+**Next: a modern reimplementation with ablations (planned; only data loading, label encoding, batching and the model definition are done).** The authors' pipeline (time warping, HMM labels, synthetic sentences, RNN training, inference, bigram language model, GPT-2 rescoring) is not practical on my hardware, which has no NVIDIA GPU. Instead of getting it running, I will write a fresh PyTorch pipeline that follows the paper's method, uses the authors' repo as a reference for details, and runs on a laptop or Colab. Their work is credited.
 
 This is a *reimplementation*, not a strict reproduction. Every change from the paper is listed in the table below, and the comparison between the original choice and my replacement is the intended research content.
 
 | Stage | Paper | Planned here | Status |
 |---|---|---|---|
 | Labels | HMM-generated alignments (included in the dataset, `RNNTrainingSteps/Step2_HMMLabels`) | Train on the authors' HMM labels, and also with CTC loss | planned |
-| Sequence model | GRU | GRU in PyTorch, one session first, then multi-session | planned |
+| Sequence model | GRU | GRU in PyTorch, one session first, then multi-session | model defined, not trained |
 | Language model | Bigram LM, then GPT-2 rescoring | None first, then a small LM if it fits | planned |
 
 **Planned ablations:**
@@ -346,6 +346,19 @@ Run as a script, it checks for every sentence that converting to labels and back
 
 No smoothing is applied.
 
+## Step 9: the sequence model
+
+`model.py` defines the network that reads a batch of neural activity and outputs, at every time step, a log-probability for each of the 32 labels (31 characters and the CTC blank).
+
+- A 2-layer unidirectional GRU with 512 units, then a linear layer and a log-softmax. 2,676,768 parameters.
+- The layer count and size match the defaults in the authors' code (`charSeqRNN.py`). Unlike theirs, both layers run at the 20 ms rate (their second layer runs every 5th step, 100 ms), and there is no per-day input layer.
+- No dropout or other regularization yet, since Gate A asks for plain memorization.
+- The GRU only looks backward, so the zeros padded after a sentence cannot change its output.
+
+Run as a script, it checks an untrained model on 8 real sentences: the probabilities at every time step sum to 1, and the shortest sentence gives the same output alone as inside the padded batch.
+
+Nothing has been trained yet, so there is no decoding result.
+
 ## Run
 
 Download the dataset from Dryad (see the paper's data availability statement; about 1.4 GB), unzip it into `data/` so that these files exist:
@@ -398,6 +411,9 @@ python labels.py                                 # round-trip check on all sessi
 
 # Step 8 (needs sentences.mat for the session)
 python batching.py                               # builds and checks a batch of 8 sentences
+
+# Step 9 (needs sentences.mat for the session)
+python model.py                                  # checks an untrained model on 8 sentences
 ```
 
 Helpers used by more than one script (reading the matrix, the Mantel test, the key names in the .mat file) are in `common.py`.
